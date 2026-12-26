@@ -851,15 +851,7 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 	}
 
-	function getRow( index, rowLength, componentStride ) {
-
-		return Math.floor( Math.floor( index / componentStride ) / rowLength );
-
-	}
-
 	function updateTexture( texture, image, glFormat, glType ) {
-
-		const componentStride = 4; // only RGBA supported
 
 		const updateRanges = texture.updateRanges;
 
@@ -892,18 +884,7 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 				const previousRange = updateRanges[ mergeIndex ];
 				const range = updateRanges[ i ];
 
-				// Only merge if in the same row and overlapping/adjacent
-				const previousEnd = previousRange.start + previousRange.count;
-				const currentRow = getRow( range.start, image.width, componentStride );
-				const previousRow = getRow( previousRange.start, image.width, componentStride );
-
-				// We add one here to merge adjacent ranges. This is safe because ranges
-				// operate over positive integers.
-				if (
-					range.start <= previousEnd + 1 &&
-					currentRow === previousRow &&
-					getRow( range.start + range.count - 1, image.width, componentStride ) === currentRow // ensure range doesn't spill
-				) {
+				if ( range.start <= previousRange.start + previousRange.count ) {
 
 					previousRange.count = Math.max(
 						previousRange.count,
@@ -923,6 +904,9 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 			// Trim the array to only contain the merged ranges.
 			updateRanges.length = mergeIndex + 1;
 
+			// Ranges count array elements. Packed formats store a whole texel in one element.
+			const componentStride = getByteLength( 1, 1, texture.format, texture.type ) / image.data.BYTES_PER_ELEMENT;
+
 			const currentUnpackRowLen = state.getParameter( _gl.UNPACK_ROW_LENGTH );
 			const currentUnpackSkipPixels = state.getParameter( _gl.UNPACK_SKIP_PIXELS );
 			const currentUnpackSkipRows = state.getParameter( _gl.UNPACK_SKIP_ROWS );
@@ -933,20 +917,28 @@ function WebGLTextures( _gl, extensions, state, properties, capabilities, utils,
 
 				const range = updateRanges[ i ];
 
-				const pixelStart = Math.floor( range.start / componentStride );
-				const pixelCount = Math.ceil( range.count / componentStride );
+				if ( range.count === 0 ) continue;
 
-				const x = pixelStart % image.width;
-				const y = Math.floor( pixelStart / image.width );
+				let pixel = Math.floor( range.start / componentStride );
+				const end = Math.ceil( ( range.start + range.count ) / componentStride );
 
-				// Assumes update ranges refer to contiguous memory
-				const width = pixelCount;
-				const height = 1;
+				while ( pixel < end ) {
 
-				state.pixelStorei( _gl.UNPACK_SKIP_PIXELS, x );
-				state.pixelStorei( _gl.UNPACK_SKIP_ROWS, y );
+					const x = pixel % image.width;
+					const y = Math.floor( pixel / image.width );
+					const width = Math.min( end - pixel, image.width - x );
+					const height = width === image.width ? Math.floor( ( end - pixel ) / image.width ) : 1;
 
-				state.texSubImage2D( _gl.TEXTURE_2D, 0, x, y, width, height, glFormat, glType, image.data );
+					state.pixelStorei( _gl.UNPACK_SKIP_PIXELS, x );
+					state.pixelStorei( _gl.UNPACK_SKIP_ROWS, y );
+
+					// WebGL flips each upload independently, so mirror the destination as well.
+					const dstY = texture.flipY ? image.height - y - height : y;
+					state.texSubImage2D( _gl.TEXTURE_2D, 0, x, dstY, width, height, glFormat, glType, image.data );
+
+					pixel += width * height;
+
+				}
 
 			}
 

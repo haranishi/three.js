@@ -464,9 +464,8 @@ class Texture extends EventDispatcher {
 	/**
 	 * Adds a range of data in the data texture to be updated on the GPU.
 	 *
-	 * Update ranges assume four components per texel, so they currently only work with `RGBAFormat`.
-	 * Each range must stay within a single row of the texture. To update several rows, add one
-	 * range per row. Update ranges are only supported in `WebGLRenderer`.
+	 * A range can span multiple rows. The renderer uploads all texels touched by the range.
+	 * Update ranges are only supported in `WebGLRenderer`.
 	 *
 	 * @param {number} start - Index of the first array element to update.
 	 * @param {number} count - The number of array elements to update.
